@@ -1,0 +1,9 @@
+# 忽略 MySQL 运行时数据
+mysql_data/
+
+# 其他建议忽略的内容
+*.pyc
+__pycache__/
+dev.env
+db.sqlite3
+.vscode/

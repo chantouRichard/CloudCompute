@@ -46,14 +46,17 @@ DEBUG = True
 # 本地开发数据库设置
 # USE FOLLOWING SQL TO CREATE THE DATABASE NAMED APP_CODE
 # SQL: CREATE DATABASE `{{ app_code }}` DEFAULT CHARACTER SET utf8 COLLATE utf8_general_ci; # noqa: E501
+# 数据库配置
+APP_CODE = "moments"  # 这个要和数据库名一致
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.mysql",
-        "NAME": APP_CODE,  # noqa
-        "USER": "root",
-        "PASSWORD": "",
-        "HOST": "localhost",
-        "PORT": "3306",
+        "NAME": APP_CODE,  # 数据库名: moments
+        "USER": "root",     # 数据库用户名
+        "PASSWORD": "password123",  # 数据库密码
+        "HOST": "localhost",   # 数据库主机
+        "PORT": "3306",        # 数据库端口
     },
 }
 

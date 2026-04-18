@@ -1,0 +1,24 @@
+# 文件名: docker-compose.yml
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0.44
+    container_name: mysql_django
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password123  # 密码可以自己改，用户为root
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./redis_data:/data
