@@ -22,134 +22,164 @@ from blueking.component.shortcuts import get_client_by_request
 # 开发样例，在这里实现了【查询业务列表接口】
 from django.http import JsonResponse
 from blueking.component.shortcuts import get_client_by_request
-from home_application.models import BizInfo
 
 def home(request):
     return "Hello World!"
 
+# -*- coding: utf-8 -*-
+import logging
+from home_application.models import BizInfo, SetInfo, ModuleInfo, HostInfo
+
+# 获取应用专用日志记录器
+logger = logging.getLogger('app')
+
 def get_bizs_list(request):
-    """
-    获取业务列表
-    """
-    # [Step A] 优先从数据库获取业务列表
-    bizs = BizInfo.objects.all()
-    if bizs.exists():
-        return JsonResponse({
-            "result": True,
-            "data": {
-                "count": bizs.count(),
-                "info": list(bizs.values("bk_biz_id", "bk_biz_name"))
-            },
-            "message": "success (from local db)"
-        })    
+    """获取业务列表，支持本地缓存优先"""
+    try:
+        bizs = BizInfo.objects.all()
+        if bizs.exists():
+            logger.info(u"从本地数据库读取业务列表")
+            return JsonResponse({
+                "result": True,
+                "data": {
+                    "count": bizs.count(),
+                    "info": list(bizs.values("bk_biz_id", "bk_biz_name"))
+                },
+                "message": "success (from local db)"
+            })
 
-    # [Step B] 数据库无数据时，调用蓝鲸 CC 组件接口
-    client = get_client_by_request(request)
-    kwargs = {
-        "fields": ["bk_biz_id", "bk_biz_name"],
-        "page": {"start": 0, "limit": 10, "sort": ""}
-    }
-    
-    # 调用 search_business 接口
-    result = client.cc.search_business(kwargs)
-    
-    # [Step C] 如果接口请求成功，将数据同步到数据库
-    if result.get("result"):
-        biz_list = result["data"].get("info", [])
-        for biz in biz_list:
-            BizInfo.objects.update_or_create(
-                bk_biz_id=biz["bk_biz_id"],
-                defaults={"bk_biz_name": biz["bk_biz_name"]}
-            )
-    
-    return JsonResponse(result)
+        client = get_client_by_request(request)
+        kwargs = {"fields": ["bk_biz_id", "bk_biz_name"], "page": {"start": 0, "limit": 100}}
+        result = client.cc.search_business(kwargs)
 
+        if result.get("result"):
+            biz_list = result["data"].get("info", [])
+            for biz in biz_list:
+                BizInfo.objects.update_or_create(
+                    bk_biz_id=biz["bk_biz_id"],
+                    defaults={"bk_biz_name": biz["bk_biz_name"]}
+                )
+            logger.info(u"已同步 {} 条业务数据至本地".format(len(biz_list)))
+        return JsonResponse(result)
+    except Exception as e:
+        logger.exception(u"获取业务列表异常: {}".format(e))
+        return JsonResponse({"result": False, "message": str(e)})
 
 def get_sets_list(request):
-    """
-    根据业务 ID (bk_biz_id)，查询该业务下的集群列表
-    """
-    client = get_client_by_request(request)
-    
-    # 从 GET 请求的 URL 参数中获取 bk_biz_id
-    bk_biz_id = request.GET.get('bk_biz_id')
-    
-    kwargs = {
-        "bk_biz_id": bk_biz_id,
-        "fields": ["bk_set_id", "bk_set_name", "bk_biz_id"],
-    }
-    
-    # 调用 search_set 接口
-    result = client.cc.search_set(kwargs)
-    return JsonResponse(result)
+    """根据业务ID查询集群，并同步本地存储"""
+    try:
+        bk_biz_id = request.GET.get('bk_biz_id')
+        if not bk_biz_id:
+            return JsonResponse({"result": False, "message": "bk_biz_id is required"})
+
+        client = get_client_by_request(request)
+        kwargs = {
+            "bk_biz_id": bk_biz_id,
+            "fields": ["bk_set_id", "bk_set_name", "bk_biz_id"],
+        }
+        result = client.cc.search_set(kwargs)
+
+        if result.get("result"):
+            set_list = result["data"].get("info", [])
+            for s in set_list:
+                SetInfo.objects.update_or_create(
+                    bk_set_id=s["bk_set_id"],
+                    defaults={"bk_set_name": s["bk_set_name"], "bk_biz_id": s["bk_biz_id"]}
+                )
+        return JsonResponse(result)
+    except Exception as e:
+        logger.exception(u"获取集群列表异常: {}".format(e))
+        return JsonResponse({"result": False, "message": str(e)})
 
 def get_modules_list(request):
-    """
-    根据业务 ID 和 集群 ID，查询对应的模块列表
-    """
-    client = get_client_by_request(request)
-    
-    # 构造请求参数，需要同时提供业务 ID 和集群 ID
-    kwargs = {
-        "bk_biz_id": request.GET.get('bk_biz_id'),
-        "bk_set_id": request.GET.get("bk_set_id"),
-        "fields": ["bk_module_id", "bk_module_name", "bk_set_id"],
-    }
-    
-    # 调用 search_module 接口
-    result = client.cc.search_module(kwargs)
-    return JsonResponse(result)
+    """根据业务和集群ID查询模块"""
+    try:
+        bk_biz_id = request.GET.get('bk_biz_id')
+        bk_set_id = request.GET.get('bk_set_id')
+        
+        client = get_client_by_request(request)
+        kwargs = {
+            "bk_biz_id": bk_biz_id,
+            "bk_set_id": bk_set_id,
+            "fields": ["bk_module_id", "bk_module_name", "bk_set_id", "bk_biz_id"],
+        }
+        result = client.cc.search_module(kwargs)
+
+        if result.get("result"):
+            module_list = result["data"].get("info", [])
+            for m in module_list:
+                ModuleInfo.objects.update_or_create(
+                    bk_module_id=m["bk_module_id"],
+                    defaults={
+                        "bk_module_name": m["bk_module_name"],
+                        "bk_set_id": m["bk_set_id"],
+                        "bk_biz_id": m["bk_biz_id"]
+                    }
+                )
+        return JsonResponse(result)
+    except Exception as e:
+        logger.exception(u"获取模块列表异常: {}".format(e))
+        return JsonResponse({"result": False, "message": str(e)})
 
 def get_hosts_list(request):
-    """
-    根据业务、集群、模块、维护人等条件查询主机
-    """
-    client = get_client_by_request(request)
-    
-    # 1. 获取基础参数与分页参数
-    bk_biz_id = request.GET.get('bk_biz_id')
-    start = request.GET.get('start', 0)  # 获取起始位置，默认为 0
-    limit = request.GET.get('limit', 10) # 获取每页条数，默认为 10
-    
-    # 2. 构造基础请求参数
-    kwargs = {
-        "bk_biz_id": int(bk_biz_id) if bk_biz_id else None,
-        "page": {
-            "start": int(start),
-            "limit": int(limit),
-        },
-        "fields": ["bk_host_id", "bk_host_innerip", "operator", "bk_bak_operator", "bk_host_name"],
-    }
-    
-    # 3. 动态添加可选参数（注意数据结构：ID类参数需转为 int 列表）
-    set_id = request.GET.get("bk_set_id")
-    if set_id:
-        kwargs["bk_set_ids"] = [int(set_id)]
-        
-    module_id = request.GET.get("bk_module_id")
-    if module_id:
-        kwargs["bk_module_ids"] = [int(module_id)]
-        
-    operator = request.GET.get("operator")
-    if operator:
-        kwargs["operator"] = operator
+    """主机查询，包含复杂的参数处理与异常捕获"""
+    try:
+        bk_biz_id = request.GET.get('bk_biz_id')
+        if not bk_biz_id:
+            return JsonResponse({"result": False, "message": "bk_biz_id is required"})
 
-    # 调用接口
-    result = client.cc.list_biz_hosts(kwargs)
-    return JsonResponse(result)
+        client = get_client_by_request(request)
+        # 参数解析安全转换
+        start = int(request.GET.get('start', 0))
+        limit = int(request.GET.get('limit', 10))
 
+        kwargs = {
+            "bk_biz_id": int(bk_biz_id),
+            "page": {"start": start, "limit": limit},
+            "fields": ["bk_host_id", "bk_host_innerip", "operator", "bk_bak_operator"],
+        }
+
+        # 动态组装可选列表参数
+        for param, key in [('bk_set_id', 'bk_set_ids'), ('bk_module_id', 'bk_module_ids')]:
+            val = request.GET.get(param)
+            if val: kwargs[key] = [int(val)]
+        
+        # 字符串过滤参数
+        operator = request.GET.get("operator")
+        if operator: kwargs["operator"] = operator
+
+        logger.info(u"请求主机列表，参数: {}".format(kwargs))
+        result = client.cc.list_biz_hosts(kwargs)
+
+        if result.get("result"):
+            host_list = result["data"].get("info", [])
+            for host in host_list:
+                HostInfo.objects.update_or_create(
+                    bk_host_id=host["bk_host_id"],
+                    defaults={
+                        "bk_host_innerip": host["bk_host_innerip"],
+                        "operator": host.get("operator"),
+                        "bk_bak_operator": host.get("bk_bak_operator"),
+                        "bk_biz_id": int(bk_biz_id)
+                    }
+                )
+        return JsonResponse(result)
+    except ValueError:
+        return JsonResponse({"result": False, "message": "Invalid numeric parameter"})
+    except Exception as e:
+        logger.exception(u"主机查询服务故障: {}".format(e))
+        return JsonResponse({"result": False, "message": "Internal Server Error: " + format(e)})
 
 def get_host_detail(request):
-    """
-    根据主机ID，查询主机属性详情
-    """
-    client = get_client_by_request(request)
-    
-    # 构造请求参数，bk_host_id 为必填
-    kwargs = {
-        "bk_host_id": request.GET.get("bk_host_id"),
-    }
-    
-    # 调用蓝鲸组件：获取主机基础信息
-    result = client.cc.get_host_base_info(kwargs)
-    return JsonResponse(result)
+    """查询主机详情"""
+    try:
+        bk_host_id = request.GET.get("bk_host_id")
+        if not bk_host_id:
+            return JsonResponse({"result": False, "message": "bk_host_id is required"})
+
+        client = get_client_by_request(request)
+        result = client.cc.get_host_base_info({"bk_host_id": bk_host_id})
+        return JsonResponse(result)
+    except Exception as e:
+        logger.exception(u"获取主机详情失败: {}".format(e))
+        return JsonResponse({"result": False, "message": str(e)})
