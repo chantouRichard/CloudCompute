@@ -1,0 +1,7 @@
+[project]
+name = "bk-level2-backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11.10"
+dependencies = []

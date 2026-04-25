@@ -1,0 +1,96 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Django: Run dev server",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "console": "integratedTerminal",
+      "args": [
+        "runserver",
+        "dev.ce.bktencent.com:8000"
+      ],
+      "envFile": "${workspaceFolder}/dev.env",
+      // Windows 下 uv 虚拟环境的 Python 路径
+      "python": "C:\\Users\\qq864\\miniconda3\\envs\\cloudcompute\\python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Django: startapp moments",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "console": "integratedTerminal",
+      "args": [
+        "startapp",
+        "moments"
+      ],
+      "envFile": "${workspaceFolder}/dev.env",
+      "python": "C:\\Users\\qq864\\miniconda3\\envs\\cloudcompute\\python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Django: makemigrations",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "console": "integratedTerminal",
+      "args": [
+        "makemigrations"
+      ],
+      "envFile": "${workspaceFolder}/dev.env",
+      "python": "C:\\Users\\qq864\\miniconda3\\envs\\cloudcompute\\python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Django: migrate",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "console": "integratedTerminal",
+      "args": [
+        "migrate"
+      ],
+      "envFile": "${workspaceFolder}/dev.env",
+      "python": "C:\\Users\\qq864\\miniconda3\\envs\\cloudcompute\\python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Django: BlueKing SaaS",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "args": [
+        "runserver",
+        "dev.ce.bktencent.com:8000" // 对应截图中的 Host 和 Port
+      ],
+      "django": true,
+      "justMyCode": true,
+      "envFile": "${workspaceFolder}/dev.env" // 对应截图中的 EnvFile 配置
+    },
+    {
+      "name": "Django: Run Server",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "args": [
+        "runserver",
+        "dev.ce.bktencent.com:8000"
+      ],
+      "django": true,
+      "envFile": "${workspaceFolder}/dev.env"
+    },
+    {
+      "name": "Django: Shell",
+      "type": "python",
+      "request": "launch",
+      "program": "${workspaceFolder}/manage.py",
+      "args": [
+        "shell"
+      ],
+      "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/dev.env"
+    }
+  ]
+}
