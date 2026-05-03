@@ -20,5 +20,6 @@ urlpatterns = (
     url(r"set-list",views.get_sets_list),
     url(r"module-list",views.get_modules_list),
     url(r"host-list",views.get_hosts_list),
-    url(r"host-detail",views.get_host_detail)
+    url(r"host-detail",views.get_host_detail),
+    url(r"backup-record", views.get_backup_record), # 本地文件备份记录查询
 )

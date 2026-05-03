@@ -31,4 +31,7 @@ urlpatterns = [
     url(r"^module-list/$", views.get_modules_list), # 模块列表
     url(r"^host-list/$", views.get_hosts_list), # 主机列表
     url(r"^host-detail/$", views.get_host_detail), # 主机详情
+    url(r"^search-file/$", views.search_file), # 文件查询
+    url(r"^backup-file/$", views.backup_file), # 文件备份
+    url(r"^backup-record/$", views.get_backup_record), # 本地文件备份记录查询
 ]

@@ -20,8 +20,6 @@ from blueking.component.shortcuts import get_client_by_request
 # 装饰器引入 from blueapps.account.decorators import login_exempt
 
 # 开发样例，在这里实现了【查询业务列表接口】
-from django.http import JsonResponse
-from blueking.component.shortcuts import get_client_by_request
 
 def home(request):
     return "Hello World!"
@@ -183,3 +181,286 @@ def get_host_detail(request):
     except Exception as e:
         logger.exception(u"获取主机详情失败: {}".format(e))
         return JsonResponse({"result": False, "message": str(e)})
+    
+import time
+import json
+from .constants import (
+    JOB_BK_BIZ_ID, 
+    SEARCH_FILE_PLAN_ID, 
+    MAX_ATTEMPTS, 
+    JOB_RESULT_ATTEMPTS_INTERVAL, 
+    WAITING_CODE, 
+    SUCCESS_CODE, 
+    WEB_SUCCESS_CODE
+)
+
+def search_file(request):
+    """
+    根据主机IP、文件目录和文件后缀，查询符合条件的主机文件
+    """
+    try:
+        host_id_list_str = request.GET.get("host_id_list")
+        if not host_id_list_str:
+            return JsonResponse({"result": False, "message": "host_id_list is required"})
+            
+        # 解析出主机ID列表（防止出现空字符串导致报错）
+        host_id_list = [int(bk_host_id) for bk_host_id in host_id_list_str.split(",") if bk_host_id]
+        
+        # 参考新增：安全解析 start 和 limit
+        start = int(request.GET.get('start', 0))
+        limit = int(request.GET.get('limit', 10))
+    
+        # 1. 构造参数并调用 execute_job_plan 接口执行方案
+        kwargs = {
+            "bk_scope_type": "biz",
+            "bk_scope_id": JOB_BK_BIZ_ID,
+            "job_plan_id": SEARCH_FILE_PLAN_ID,
+            "global_var_list": [
+                {
+                    "name": "host_list",
+                    "server": {
+                        "host_id_list": host_id_list,
+                    },
+                },
+                {
+                    "name": "search_path",
+                    "value": request.GET.get("search_path"),
+                },
+                {
+                    "name": "suffix",
+                    "value": request.GET.get("suffix"),
+                },
+            ],
+        }
+
+        client = get_client_by_request(request)
+        # 获取执行方案实例ID
+        job_instance_id = client.jobv3.execute_job_plan(**kwargs).get("data").get("job_instance_id")
+
+        # 2. 轮询 get_job_instance_status 接口获取执行状态
+        status_kwargs = {
+            "bk_scope_type": "biz",
+            "bk_scope_id": JOB_BK_BIZ_ID,
+            "job_instance_id": job_instance_id,
+            "return_ip_result": True,  # 新增：要求返回每台主机的具体执行状态
+        }
+
+        attempts = 0
+        step_instance_id = None
+        
+        while attempts < MAX_ATTEMPTS:
+            # 获取执行方案执行状态
+            step_instance_list = client.jobv3.get_job_instance_status(**status_kwargs).get("data").get("step_instance_list")
+            current_status = step_instance_list[0].get("status")
+            
+            if current_status == WAITING_CODE:
+                time.sleep(JOB_RESULT_ATTEMPTS_INTERVAL)
+            elif current_status != SUCCESS_CODE:
+                # 执行异常/失败：解析出具体失败的主机 ID
+                failed_hosts = []
+                ip_result_list = step_instance_list[0].get("step_ip_result_list", [])
+                
+                for ip_result in ip_result_list:
+                    # JOB v3 中，主机级别的 status 为 9 代表执行成功，非 9 则为异常/失败/超时等
+                    if ip_result.get("status") != 9:
+                        failed_hosts.append(ip_result.get("bk_host_id"))
+
+                res_data = {
+                    "result": False,
+                    "code": WEB_SUCCESS_CODE,
+                    "message": "查询失败，主机ID: {}".format(", ".join(str(hid) for hid in failed_hosts)),
+                }
+                return JsonResponse(res_data)
+            elif current_status == SUCCESS_CODE:
+                # 执行成功，跳出轮询
+                step_instance_id = step_instance_list[0].get("step_instance_id")
+                break
+                
+            attempts += 1
+
+        # 3. 调用 get_job_instance_ip_log 接口获取每台主机的执行日志
+        log_list = []
+        if step_instance_id:
+            for bk_host_id in host_id_list:
+                log_data = {
+                    "bk_scope_type": "biz",
+                    "bk_scope_id": JOB_BK_BIZ_ID,
+                    "job_instance_id": job_instance_id,
+                    "step_instance_id": step_instance_id,
+                    "bk_host_id": bk_host_id,
+                }
+
+                # 查询执行日志
+                response = client.jobv3.get_job_instance_ip_log(**log_data).get("data")
+                step_res = response.get("log_content")
+                
+                # 解析日志内容为 JSON 格式
+                json_step_res = json.loads(step_res)
+                json_step_res["bk_host_id"] = response.get("bk_host_id")
+                log_list.append(json_step_res)
+
+        # 参考新增：使用 start 和 limit 对结果进行内存分页，并可选择返回 total
+        paginated_log_list = log_list[start:start + limit]
+
+        res_data = {
+            "result": True,
+            "code": WEB_SUCCESS_CODE,
+            "data": paginated_log_list,
+            "total": len(log_list)  # 附带一个总数供前端做分页处理
+        }
+        return JsonResponse(res_data)
+        
+    except ValueError:
+        return JsonResponse({"result": False, "message": "Invalid numeric parameter"})
+    except Exception as e:
+        # 如果你有 logger 可以记录一下日志
+        # logger.exception(u"文件查询服务故障: {}".format(e))
+        return JsonResponse({"result": False, "message": "Internal Server Error: " + str(e)})
+
+from .models import BackupRecord
+from .constants import (
+    JOB_BK_BIZ_ID, 
+    BACKUP_FILE_PLAN_ID, 
+    MAX_ATTEMPTS, 
+    JOB_RESULT_ATTEMPTS_INTERVAL, 
+    WAITING_CODE, 
+    SUCCESS_CODE, 
+    WEB_SUCCESS_CODE,
+    BK_JOB_HOST
+)
+
+def backup_file(request):
+    """
+    根据主机IP、文件目录和文件后缀，备份符合条件的主机文件到指定目录
+    """
+    host_id_list_str = request.GET.get("host_id_list")
+    host_id_list = [int(bk_host_id) for bk_host_id in host_id_list_str.split(",")]
+    search_path = request.GET.get("search_path")
+    suffix = request.GET.get("suffix")
+    
+    # 1. 构造参数并调用 execute_job_plan 接口执行方案
+    kwargs = {
+        "bk_scope_type": "biz",
+        "bk_scope_id": JOB_BK_BIZ_ID,
+        "job_plan_id": BACKUP_FILE_PLAN_ID, # 确保constants中已替换为您自己的方案ID
+        "global_var_list": [
+            {
+                "name": "host_list",
+                "server": {
+                    "host_id_list": host_id_list,
+                },
+            },
+            {
+                "name": "search_path",
+                "value": search_path
+            },
+            {
+                "name": "suffix",
+                "value": suffix
+            },
+            {
+                "name": "backup_path",
+                "value": request.GET.get("backup_path"),
+            },
+        ],
+    }
+
+    client = get_client_by_request(request)
+    job_instance_id = client.jobv3.execute_job_plan(**kwargs).get("data").get("job_instance_id")
+
+    # 2. 轮询 get_job_instance_status 接口获取执行状态
+    status_kwargs = {
+        "bk_scope_type": "biz",
+        "bk_scope_id": JOB_BK_BIZ_ID,
+        "job_instance_id": job_instance_id,
+    }
+    
+    attempts = 0
+    step_instance_id = None
+    
+    while attempts < MAX_ATTEMPTS:
+        # 获取执行方案执行状态
+        step_instance_list = client.jobv3.get_job_instance_status(**status_kwargs).get("data").get("step_instance_list")
+        current_status = step_instance_list[0].get("status")
+        
+        if current_status == WAITING_CODE:
+            time.sleep(JOB_RESULT_ATTEMPTS_INTERVAL)
+        elif current_status != SUCCESS_CODE:
+            res_data = {
+                "result": False,
+                "code": WEB_SUCCESS_CODE,
+                "message": "backup failed",
+            }
+            return JsonResponse(res_data)
+        elif current_status == SUCCESS_CODE:
+            step_instance_id = step_instance_list[0].get("step_instance_id")
+            break
+            
+        attempts += 1
+
+    # 3. 调用 get_job_instance_ip_log 接口获取执行日志并生成备份记录
+    if step_instance_id:
+        for bk_host_id in host_id_list:
+            log_data = {
+                "bk_scope_type": "biz",
+                "bk_scope_id": JOB_BK_BIZ_ID,
+                "job_instance_id": job_instance_id,
+                "step_instance_id": step_instance_id,
+                "bk_host_id": bk_host_id,
+            }
+
+            # 查询执行日志
+            response = client.jobv3.get_job_instance_ip_log(**log_data).get("data")
+            step_res = response.get("log_content")
+            json_step_res = json.loads(step_res)
+
+            for step_res_item in json_step_res:
+                # 补充必要字段并创建数据库备份记录
+                step_res_item["bk_host_id"] = bk_host_id
+                step_res_item["bk_file_dir"] = search_path
+                step_res_item["bk_file_suffix"] = suffix
+                step_res_item["bk_file_operator"] = request.user.username
+                step_res_item["bk_job_link"] = "{}/biz/{}/execute/task/{}".format(
+                    BK_JOB_HOST,
+                    JOB_BK_BIZ_ID,
+                    job_instance_id,
+                )
+                BackupRecord.objects.create(**step_res_item)
+
+    res_data = {
+        "result": True,
+        "data": "success",
+        "code": WEB_SUCCESS_CODE,
+    }
+    return JsonResponse(res_data)
+
+def get_backup_record(request):
+    """
+    查询备份记录
+    """
+    try:
+        # 1. 参数解析安全转换（参考 get_hosts_list 方式）
+        start = int(request.GET.get('start', 0))
+        limit = int(request.GET.get('limit', 10))
+
+        # 2. 获取总数（用于前端展示总页数）
+        total = BackupRecord.objects.count()
+
+        # 3. 数据库层面进行排序和切片分页，减少内存开销
+        # order_by("-id") 保证最新的备份记录排在前面
+        queryset = BackupRecord.objects.all().order_by("-id")
+        records = list(queryset[start:start + limit].values())
+
+        res_data = {
+            "result": True,
+            "code": WEB_SUCCESS_CODE,
+            "data": records,
+            "total": total,
+        }
+    except ValueError:
+        return JsonResponse({"result": False, "message": "Invalid numeric parameter (start or limit)"})
+    except Exception as e:
+        # logger.exception(u"查询备份记录失败: {}".format(e))
+        return JsonResponse({"result": False, "message": "Internal Server Error: " + str(e)})
+
+    return JsonResponse(res_data)
