@@ -11,8 +11,8 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-from django.conf.urls import include, url
-from django.contrib import admin
+from django.conf.urls import url
+
 from home_application import views
 
 urlpatterns = [
@@ -26,12 +26,13 @@ urlpatterns = [
     # url(r"^mako/", include("mako_application.urls")),
     # url(r"^i18n/", include("django.conf.urls.i18n")),
     url(r"^$", views.home),
-    url(r"^biz-list/$", views.get_bizs_list), # 业务列表
-    url(r"^set-list/$", views.get_sets_list),     # 集群列表
-    url(r"^module-list/$", views.get_modules_list), # 模块列表
-    url(r"^host-list/$", views.get_hosts_list), # 主机列表
-    url(r"^host-detail/$", views.get_host_detail), # 主机详情
-    url(r"^search-file/$", views.search_file), # 文件查询
-    url(r"^backup-file/$", views.backup_file), # 文件备份
-    url(r"^backup-record/$", views.get_backup_record), # 本地文件备份记录查询
+    url(r"^biz-list/$", views.get_bizs_list),  # 业务列表
+    url(r"^set-list/$", views.get_sets_list),  # 集群列表
+    url(r"^module-list/$", views.get_modules_list),  # 模块列表
+    url(r"^host-list/$", views.get_hosts_list),  # 主机列表
+    url(r"^host-detail/$", views.get_host_detail),  # 主机详情
+    url(r"^search-file/$", views.search_file),  # 文件查询
+    url(r"^backup-file/$", views.backup_file),  # 文件备份
+    url(r"^backup-record/$", views.get_backup_record),  # 本地文件备份记录查询
+    url(r"^backup-file-async/$", views.backup_file_async),  # Celery 异步文件备份
 ]

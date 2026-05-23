@@ -9,3 +9,4 @@ wheels/
 # Virtual environments
 .venv
 local_settings.py
+mysql_data/
